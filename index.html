@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-10-06a</p>
+  <p class="build-id">Build 2026-12-01b</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -881,6 +881,7 @@
           <div class="col">
             <div class="knob-wrap lg"><div class="knob" data-param="lfoRate" data-min="0.02" data-max="70" data-curve="log" data-value="0.4"></div></div>
             <div class="label">Rate (Hz) · 0.02 — 70</div>
+            <div class="label" id="rateReadout" style="margin-top:2px;letter-spacing:0.04em">0.40 Hz</div>
           </div>
         </div>
         <div class="dest-grid">
@@ -933,6 +934,19 @@
           <div class="toggle" data-param="evoOnce" data-on="1" data-off="0"><div class="tab"></div></div>
           <div class="label">Loop / Once</div>
         </div>
+        <div class="sec-title" style="margin-top:10px">Morph</div>
+        <div class="row" style="align-items:center;gap:8px;margin:6px 0">
+          <select id="morphTarget" title="Patch to walk toward" style="max-width:150px"><option value="">Target patch…</option></select>
+          <select id="morphTime" title="How long the walk takes">
+            <option value="45">45 s</option>
+            <option value="90">90 s</option>
+            <option value="180" selected>3 min</option>
+            <option value="360">6 min</option>
+            <option value="720">12 min</option>
+          </select>
+          <button id="morphGo" type="button" class="ghost">Morph</button>
+        </div>
+        <div class="label" id="morphStatus" style="margin-bottom:8px">idle</div>
       </div>
 
       <!-- DRONE I -->
@@ -1276,7 +1290,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-10-06a</span><br>
+    <span class="build-id">Build 2026-12-01b</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -1969,6 +1983,7 @@
       evoWalk *= 0.97;
       evoSettled = false;
     }
+    stepMorph();
     let rate = Math.max(0.02, state.lfoRate);
     if (eMotion) rate *= Math.pow(2, evoWalk * eDepth * 0.45);
     const prevP = phase1;
@@ -2183,7 +2198,10 @@
       paintLean("d1cut", state.d1cut * Math.pow(2, eTone ? evoWalk * eDepth * 1.15 : 0), eOn && eTone);
       paintLean("d2cut", state.d2cut * Math.pow(2, eTone ? evoWalk * eDepth * 0.9 : 0), eOn && eTone);
       paintLean("noiseLevel", Math.max(0, (state.noiseLevel || 0) * (1 + (eWeather ? evoWalk * eDepth * 0.55 : 0))), eOn && eWeather);
-      paintLean("lfoRate", Math.max(0.02, state.lfoRate * (eMotion ? Math.pow(2, evoWalk * eDepth * 0.45) : 1)), eOn && eMotion);
+      const rateNow = Math.max(0.02, state.lfoRate * (eMotion ? Math.pow(2, evoWalk * eDepth * 0.45) : 1));
+      paintLean("lfoRate", rateNow, eOn && eMotion);
+      const rr = document.getElementById("rateReadout");
+      if (rr) rr.textContent = (rateNow < 10 ? rateNow.toFixed(2) : rateNow.toFixed(1)) + " Hz";
     }
 
     rafId = requestAnimationFrame(tick);
@@ -2528,6 +2546,7 @@
     el.addEventListener("pointerdown", ev => {
       ev.preventDefault();
       ev.stopPropagation();
+      if (morph.on && el.dataset.param) morph.skip.add(el.dataset.param);
       const startY = ev.clientY;
       let lastY = ev.clientY;
       let acc = 0;
@@ -2866,6 +2885,27 @@
       fg.appendChild(o);
     });
     sel.appendChild(fg);
+    const morphSel = document.getElementById("morphTarget");
+    if (morphSel) {
+      const prev = morphSel.value;
+      morphSel.innerHTML = "<option value=''>Target patch…</option>";
+      const mg = document.createElement("optgroup");
+      mg.label = "Factory";
+      Object.entries({
+        wash:"Ambient Wash", pulse:"Hypnotic Pulse", dark:"Dark Sequence",
+        swarm:"Pitch-Linked Swarm", reso:"Self-Oscillating Filters",
+        kick:"LFO Kick / Pump", wide:"Stereo Hall Drone",
+        wind:"North Wind", gale:"Gale / Wire Fence", waves:"Shoreline",
+        breakers:"Shoreline · Breakers", rain:"Rain on Glass", storm:"Thunder Bank",
+        night:"Night Insects", tide:"Deep Tide", climate:"Long Climate",
+        fog:"Fog Bank", chapel:"Chapel Fifth", glacier:"Glacier", ember:"Embers"
+      }).forEach(([k,n]) => {
+        const o = document.createElement("option");
+        o.value = "f:"+k; o.textContent = n; mg.appendChild(o);
+      });
+      morphSel.appendChild(mg);
+      if (prev) morphSel.value = prev;
+    }
     const names = Object.keys(user).sort((a,b) => a.localeCompare(b));
     if (names.length) {
       const ug = document.createElement("optgroup");
@@ -2879,6 +2919,63 @@
     }
     if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
   }
+
+  const morph = { on:false, t0:0, dur:180, from:{}, to:{}, skip:new Set(), flip:{} };
+
+  function morphPatchById(id) {
+    if (!id) return null;
+    if (id.startsWith("f:")) return presets[id.slice(2)] || null;
+    if (id.startsWith("u:")) return loadUserPresets()[id.slice(2)] || null;
+    return null;
+  }
+  function startMorph() {
+    const id = document.getElementById("morphTarget").value;
+    const target = morphPatchById(id);
+    const status = document.getElementById("morphStatus");
+    if (!target) { if (status) status.textContent = "pick a target"; return; }
+    morph.from = {}; morph.to = {}; morph.flip = {}; morph.skip = new Set();
+    Object.keys(target).forEach(k => {
+      if (k === "cables" || state[k] === undefined) return;
+      if (typeof state[k] === "number" && typeof target[k] === "number") {
+        morph.from[k] = state[k]; morph.to[k] = target[k];
+      } else morph.flip[k] = target[k];
+    });
+    morph.dur = +(document.getElementById("morphTime").value || 180);
+    morph.t0 = performance.now();
+    morph.on = true;
+    const btn = document.getElementById("morphGo");
+    if (btn) btn.textContent = "Stop";
+    if (status) status.textContent = "walking";
+  }
+  function stopMorph(done) {
+    morph.on = false;
+    const btn = document.getElementById("morphGo");
+    if (btn) btn.textContent = "Morph";
+    const status = document.getElementById("morphStatus");
+    if (status) status.textContent = done ? "arrived" : "idle";
+    writeParams();
+  }
+  function stepMorph() {
+    if (!morph.on) return;
+    const u = Math.min(1, (performance.now() - morph.t0) / (morph.dur * 1000));
+    Object.keys(morph.to).forEach(k => {
+      if (morph.skip.has(k)) return;
+      state[k] = morph.from[k] + (morph.to[k] - morph.from[k]) * u;
+    });
+    if (u >= 0.5) Object.keys(morph.flip).forEach(k => {
+      if (!morph.skip.has(k)) state[k] = morph.flip[k];
+    });
+    if (u >= 1) { stopMorph(true); return; }
+    const status = document.getElementById("morphStatus");
+    if (status) status.textContent = Math.round(u * 100) + "%";
+    if (!stepMorph._vis || performance.now() - stepMorph._vis > 200) {
+      stepMorph._vis = performance.now();
+      writeParams();
+    }
+  }
+  document.getElementById("morphGo").addEventListener("click", () => {
+    if (morph.on) stopMorph(false); else startMorph();
+  });
 
   function applyPatch(p) {
     if (!p) return;
