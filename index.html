@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-12-21c</p>
+  <p class="build-id">Build 2026-12-21d</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -1292,7 +1292,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-12-21c</span><br>
+    <span class="build-id">Build 2026-12-21d</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -2983,9 +2983,14 @@
       if (n) n.textContent = "set Out: Ambient Ø";
       return;
     }
+    if (!midi.out) {
+      const n = document.getElementById("midiNote");
+      if (n) n.textContent = "no output open";
+      return;
+    }
     sendAmbient(true);
     const n = document.getElementById("midiNote");
-    if (n) n.textContent = "state sent";
+    if (n) n.textContent = "sent to " + (midi.out.name || "out");
   });
 
   document.getElementById("morphGo").addEventListener("click", () => {
@@ -3401,6 +3406,8 @@
     }
     midi.out = next || null;
     midi.clockAcc = 0;
+    const note = document.getElementById("midiNote");
+    if (note) note.textContent = midi.out ? ("out: " + (midi.out.name || "open")) : "out: none";
     if (midi.out && document.getElementById("midiClock").value === "1") {
       midi.clockOn = true;
       try { midi.out.send([0xFA]); } catch (e) {}
