@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-12-01b</p>
+  <p class="build-id">Build 2026-12-21a</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -799,7 +799,9 @@
       <select id="midiMap" title="Controller map">
         <option value="generic">Map: Generic CC</option>
         <option value="midimix">Map: Akai MIDI Mix</option>
+        <option value="ambient">Out: Ambient Ø</option>
       </select>
+      <button id="midiSnap" type="button" class="ghost" title="Send current Dark settings as Ambient Ø CCs">Send state</button>
       <select id="midiOut" title="MIDI output port"><option value="">Out: none</option></select>
       <select id="midiClock" title="Send MIDI clock. One Drift cycle is one quarter note, times the multiplier.">
         <option value="0">Clock off</option>
@@ -1290,7 +1292,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-12-01b</span><br>
+    <span class="build-id">Build 2026-12-21a</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -2973,6 +2975,17 @@
       writeParams();
     }
   }
+  document.getElementById("midiSnap").addEventListener("click", () => {
+    if (document.getElementById("midiMap").value !== "ambient") {
+      const n = document.getElementById("midiNote");
+      if (n) n.textContent = "set Out: Ambient Ø";
+      return;
+    }
+    sendAmbient(true);
+    const n = document.getElementById("midiNote");
+    if (n) n.textContent = "state sent";
+  });
+
   document.getElementById("morphGo").addEventListener("click", () => {
     if (morph.on) stopMorph(false); else startMorph();
   });
@@ -3002,6 +3015,9 @@
     writeParams();
     drawCables();
     rebuildAudioPatches();
+    if (document.getElementById("midiMap") && document.getElementById("midiMap").value === "ambient") {
+      setTimeout(() => sendAmbient(true), 50);
+    }
   }
 
   document.getElementById("preset").addEventListener("change", e => {
@@ -3422,6 +3438,32 @@
         try { midi.out.send([0xB0, cc, val]); } catch (e) {}
       }
     }
+    if (document.getElementById("midiMap").value === "ambient" && running) {
+      sendAmbient(false);
+    }
+  }
+
+  function cc7(v, lo, hi) {
+    const t = (v - lo) / (hi - lo);
+    return Math.max(0, Math.min(127, Math.round(t * 127)));
+  }
+  function sendAmbient(force) {
+    if (!midi.out) return;
+    const now = performance.now();
+    if (!force && now - (midi.ambAt || 0) < 40) return;
+    midi.ambAt = now;
+    const send = (ch, cc, val) => {
+      try { midi.out.send([0xB0 | ch, cc, val]); } catch (e) {}
+    };
+    // Ch 1 Voice I, Ch 2 Voice II, Ch 4 Noise
+    send(0, 38, cc7(state.d1cut || 400, 40, 4000));
+    send(0, 30, cc7(state.d1xwave || 0, 0, 1));
+    send(0, 52, cc7(state.d1vol || 0.5, 0, 1));
+    send(1, 38, cc7(state.d2cut || 400, 40, 4000));
+    send(1, 30, cc7(state.d2xwave || 0, 0, 1));
+    send(1, 52, cc7(state.d2vol || 0.5, 0, 1));
+    send(3, 52, cc7(state.noiseLevel || 0, 0, 1));
+    send(3, 33, cc7(state.noiseOffset || 0, -12, 12));
   }
 
   async function initMidi() {
