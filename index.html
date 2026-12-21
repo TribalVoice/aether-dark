@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-12-21e</p>
+  <p class="build-id">Build 2026-12-21f</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -1238,6 +1238,7 @@
           <div class="tape-counter" id="tapeClock">00:00</div>
           <div class="transport">
             <button type="button" class="rec" id="tapeRec" title="Record the printed mix">REC</button>
+            <button type="button" class="ghost" id="stemRec" title="Record Voice I, Voice II and Noise as dry 24-bit WAVs">STEMS</button>
             <button type="button" class="play" id="tapePlay" title="Play last take">PLAY</button>
             <button type="button" id="tapeStop">STOP</button>
             <button type="button" class="ghost" id="tapeSave" title="Download last take">SAVE</button>
@@ -1292,7 +1293,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-12-21e</span><br>
+    <span class="build-id">Build 2026-12-21f</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -2292,6 +2293,66 @@
     else if (tape.buffer) st.textContent = "take " + tapeClockFmt(tape.buffer.length / tape.buffer.sampleRate);
     else st.textContent = "empty reel";
   }
+  const stems = { on: false, bufs: [[], [], []], nodes: [] };
+  function stemTap(src) {
+    const g = ctx.createGain(); g.gain.value = 0;
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    src.connect(proc); proc.connect(g); g.connect(ctx.destination);
+    return proc;
+  }
+  function startStems() {
+    if (!ctx || !nodes || !nodes.v1) return;
+    stems.bufs = [[], [], []];
+    stems.nodes = [stemTap(nodes.v1.vol), stemTap(nodes.v2.vol), stemTap(nodes.noiseOut)];
+    stems.nodes.forEach((proc, i) => {
+      proc.onaudioprocess = ev => {
+        if (!stems.on) return;
+        stems.bufs[i].push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      };
+    });
+    stems.on = true;
+    const st = document.getElementById("tapeStatus");
+    if (st) st.textContent = "stems recording";
+    document.getElementById("stemRec").classList.add("hot");
+  }
+  function stopStems() {
+    if (!stems.on) return;
+    stems.on = false;
+    stems.nodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
+    stems.nodes = [];
+    document.getElementById("stemRec").classList.remove("hot");
+    ["voice1", "voice2", "noise"].forEach((name, i) => {
+      const chunks = stems.bufs[i];
+      if (!chunks.length) return;
+      const len = chunks.reduce((n, c) => n + c.length, 0);
+      const data = new Float32Array(len);
+      let o = 0; chunks.forEach(c => { data.set(c, o); o += c.length; });
+      downloadWav24(data, ctx.sampleRate, name + ".wav");
+    });
+    const st = document.getElementById("tapeStatus");
+    if (st) st.textContent = "stems saved";
+  }
+  function downloadWav24(samples, rate, name) {
+    const n = samples.length;
+    const buf = new ArrayBuffer(44 + n * 3);
+    const v = new DataView(buf);
+    const wstr = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+    wstr(0, "RIFF"); v.setUint32(4, 36 + n * 3, true); wstr(8, "WAVE");
+    wstr(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 3, true); v.setUint16(32, 3, true); v.setUint16(34, 24, true);
+    wstr(36, "data"); v.setUint32(40, n * 3, true);
+    let o = 44;
+    for (let i = 0; i < n; i++) {
+      let x = Math.max(-1, Math.min(1, samples[i]));
+      let s = Math.round(x * 8388607);
+      v.setUint8(o, s & 255); v.setUint8(o + 1, (s >> 8) & 255); v.setUint8(o + 2, (s >> 16) & 255);
+      o += 3;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+    a.download = name; a.click();
+  }
+
   function packTapeBuffer() {
     if (!tape.chunks || !tape.chunks.length || !ctx) return null;
     const len = tape.chunks.reduce((n, c) => n + c.length, 0);
@@ -2466,6 +2527,10 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
   document.getElementById("tapeRec").addEventListener("click", tapeRec);
+  document.getElementById("stemRec").addEventListener("click", () => {
+    if (!running) { const st = document.getElementById("tapeStatus"); if (st) st.textContent = "power on first"; return; }
+    if (stems.on) stopStems(); else startStems();
+  });
   document.getElementById("tapePlay").addEventListener("click", tapePlay);
   document.getElementById("tapeStop").addEventListener("click", tapeStop);
   document.getElementById("tapeSave").addEventListener("click", tapeSave);
