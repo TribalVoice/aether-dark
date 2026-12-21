@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-12-21d</p>
+  <p class="build-id">Build 2026-12-21e</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -1292,7 +1292,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-12-21d</span><br>
+    <span class="build-id">Build 2026-12-21e</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -3468,14 +3468,21 @@
     send(0, 38, cc7(state.d1cut || 400, 40, 4000));
     send(0, 30, cc7(state.d1xwave || 0, 0, 1));
     send(0, 52, cc7(state.d1vol || 0.5, 0, 1));
-    send(0, 32, cc7(state.d1pitch || 200, 40, 1600));
+    send(0, 32, cc7(Math.log(state.d1pitch || 110) , Math.log(27), Math.log(1600)));
+    send(0, 39, cc7(state.d1res || 0, 0, 1));
     send(1, 38, cc7(state.d2cut || 400, 40, 4000));
     send(1, 30, cc7(state.d2xwave || 0, 0, 1));
     send(1, 52, cc7(state.d2vol || 0.5, 0, 1));
-    send(1, 32, cc7(state.d2pitch || 200, 40, 1600));
+    send(1, 32, cc7(Math.log(state.d2pitch || 110), Math.log(27), Math.log(1600)));
+    send(1, 39, cc7(state.d2res || 0, 0, 1));
     send(3, 52, cc7(state.noiseLevel || 0, 0, 1));
-    send(3, 33, cc7(state.noiseOffset || 0, -12, 12));
-    send(3, 32, cc7(state.noisePitch || 0, -12, 12));
+    midi.ambN = (midi.ambN || 0) + 1;
+    if (force || midi.ambN % 12 === 0) {
+      const n = document.getElementById("midiNote");
+      if (n && document.getElementById("midiMap").value === "ambient") {
+        n.textContent = "stream " + midi.ambN;
+      }
+    }
   }
 
   async function initMidi() {
