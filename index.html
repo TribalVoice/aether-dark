@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-12-21g</p>
+  <p class="build-id">Build 2026-12-21h</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -1239,13 +1239,19 @@
           <div class="transport">
             <button type="button" class="rec" id="tapeRec" title="Record the printed mix">REC</button>
             <button type="button" class="ghost" id="stemRec" title="Record Voice I, Voice II and Noise as dry 24-bit WAVs">STEMS</button>
-            <label class="ghost" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px">Render <input id="renderMin" type="number" min="1" max="30" value="5" style="width:48px"> min</label>
-            <button type="button" class="ghost" id="renderDry" title="Offline render of the three dry stems">RENDER DRY</button>
             <button type="button" class="play" id="tapePlay" title="Play last take">PLAY</button>
             <button type="button" id="tapeStop">STOP</button>
             <button type="button" class="ghost" id="tapeSave" title="Download last take">SAVE</button>
           </div>
           <div class="tape-status" id="tapeStatus">empty reel</div>
+          <div class="row" style="margin-top:6px">
+            <div class="col">
+              <label style="display:flex;align-items:center;gap:6px">Min <input id="renderMin" type="number" min="1" max="30" value="5" style="width:48px"></label>
+            </div>
+            <div class="col">
+              <button type="button" class="ghost" id="renderDry" title="Offline render of the three dry stems">RENDER DRY</button>
+            </div>
+          </div>
           <div class="row">
             <div class="col">
               <div class="sw">
@@ -1295,7 +1301,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-12-21g</span><br>
+    <span class="build-id">Build 2026-12-21h</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -2360,7 +2366,7 @@
     const rate = 44100;
     const length = Math.floor(rate * minutes * 60);
     const off = new OfflineAudioContext(3, length, rate);
-    function voice(freq, cut, res, vol, xwave) {
+    function voice(freq, cut, res, vol, xwave, depth) {
       const osc = off.createOscillator();
       osc.type = xwave > 0.5 ? "sawtooth" : "triangle";
       osc.frequency.value = freq;
@@ -2368,14 +2374,19 @@
       filt.type = "lowpass";
       filt.frequency.value = cut;
       filt.Q.value = 0.5 + res * 8;
+      const lfo = off.createOscillator();
+      lfo.frequency.value = state.lfoRate || 0.2;
+      const lfoG = off.createGain();
+      lfoG.gain.value = (depth || 0) * cut * 0.8;
+      lfo.connect(lfoG); lfoG.connect(filt.frequency);
       const g = off.createGain();
       g.gain.value = vol;
       osc.connect(filt); filt.connect(g);
-      osc.start();
+      osc.start(); lfo.start();
       return g;
     }
-    const v1 = voice(state.d1pitch || 110, state.d1cut || 400, state.d1res || 0, state.d1vol || 0.5, state.d1xwave || 0);
-    const v2 = voice(state.d2pitch || 110, state.d2cut || 400, state.d2res || 0, state.d2vol || 0.5, state.d2xwave || 0);
+    const v1 = voice(state.d1pitch || 110, state.d1cut || 400, state.d1res || 0, state.d1vol || 0.5, state.d1xwave || 0, state.d1filDepth || 0);
+    const v2 = voice(state.d2pitch || 110, state.d2cut || 400, state.d2res || 0, state.d2vol || 0.5, state.d2xwave || 0, state.d2filDepth || 0);
     const nbuf = off.createBuffer(1, rate * 2, rate);
     const nd = nbuf.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
