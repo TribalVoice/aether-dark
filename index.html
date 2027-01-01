@@ -763,7 +763,7 @@
     tap Share, then tap Safari. Or host the file on a website and open the https link in Safari.
   </div>
   <h1>Aether Dark</h1>
-  <p class="build-id">Build 2026-12-21h</p>
+  <p class="build-id">Build 2026-12-21i</p>
   <p class="sub">
     Dual-voice drone synthesizer in the Aether series. Two analog-style oscillators,
     a shared drift LFO with unusual shapes, dual 12 dB LP/HP filters, modulated echo
@@ -1252,6 +1252,24 @@
               <button type="button" class="ghost" id="renderDry" title="Offline render of the three dry stems">RENDER DRY</button>
             </div>
           </div>
+          <div class="sec-title" style="margin-top:10px">Thunder</div>
+          <div class="row">
+            <div class="col">
+              <div class="sw"><div class="toggle" id="thundArm" data-param="thundOn"><div class="tab"></div></div><div class="label">Arm</div></div>
+            </div>
+            <div class="col">
+              <div class="knob-wrap"><div class="knob" data-param="thundLevel" data-min="0" data-max="1" data-value="0.4"></div></div>
+              <div class="label">Level</div>
+            </div>
+            <div class="col">
+              <div class="knob-wrap"><div class="knob silver" data-param="thundBal" data-min="0" data-max="1" data-value="0.5"></div></div>
+              <div class="label">Rumble/Crack</div>
+            </div>
+            <div class="col">
+              <div class="knob-wrap"><div class="knob silver" data-param="thundRate" data-min="0.02" data-max="0.5" data-value="0.08"></div></div>
+              <div class="label">Rate</div>
+            </div>
+          </div>
           <div class="row">
             <div class="col">
               <div class="sw">
@@ -1301,7 +1319,7 @@
   </div>
 
   <p class="footer">
-    <span class="build-id">Build 2026-12-21h</span><br>
+    <span class="build-id">Build 2026-12-21i</span><br>
     Part of the Aether instruments. Original dual-voice drone — not affiliated with any
     hardware manufacturer. Use headphones. Click POWER to enable audio.
     MIDI: notes set oscillator pitch, pitch-bend ±2 st, CC1 LFO rate, CC7 master,
@@ -1355,6 +1373,7 @@
     tapeOn: 1, tapeSat: 0.35, tapeWow: 0.08, tapeWear: 0.25,
     rumble: 22, fxDry: 0,
     noiseLevel: 0.12, noiseColor: 1, noiseDest: 1,
+    thundOn: 0, thundLevel: 0.4, thundBal: 0.5, thundRate: 0.08,
     noiseLfoDepth: 0, noiseRate: 1, noiseOffset: 0,
     evoTime: 120, evoDepth: 0, evoTarget: 3, evoIrreg: 0, evoOnce: 0,
     dusk: 0,
@@ -1691,6 +1710,10 @@
     noiseColor.Q.value = 0.2;
     const noiseOut = ctx.createGain();
     noiseOut.gain.value = 0.12;
+    const thundGain = ctx.createGain(); thundGain.gain.value = 0;
+    const thundFilt = ctx.createBiquadFilter(); thundFilt.type = "lowpass"; thundFilt.frequency.value = 200;
+    thundFilt.connect(thundGain);
+    thundGain.connect(voiceBus);
     const noiseToMix = ctx.createGain(); noiseToMix.gain.value = 0.12;
     const noiseToF1 = ctx.createGain(); noiseToF1.gain.value = 0;
     const noiseToF2 = ctx.createGain(); noiseToF2.gain.value = 0;
@@ -1819,7 +1842,7 @@
       v1, v2, chorusL, chorusR, chLfo, auxGain, audioMods: [],
       tapeDry, tapePre, tapeShape, tapeWow, tapeWowG, tapeFlutG, tapeWowLfo, tapeFlut,
       tapeHp, tapeLp, tapeMakeup, tapeWet, hissG, recGain, recDest, recProc, rumble,
-      noiseSrc, noiseBufG, noiseColor, noiseOut, noiseToMix, noiseToF1, noiseToF2, noiseFilt1, noiseFilt2, noiseSh, noiseShG,
+      noiseSrc, noiseBufG, noiseColor, noiseOut, noiseToMix, noiseToF1, noiseToF2, noiseFilt1, noiseFilt2, noiseSh, noiseShG, thundGain, thundFilt,
     };
     rebuildAudioPatches();
   }
@@ -2009,6 +2032,13 @@
     const w1 = lfoShape(state.wave1 | 0, phase1);
     const w2 = lfoShape2(state.wave2 | 0, phase2);
     sendMidiClock(dt, rate, w1);
+    if (state.thundOn && running && nodes && nodes.thundGain) {
+      thunderAcc = (thunderAcc || 0) + dt * (state.thundRate || 0.08);
+      if (thunderAcc > 1) {
+        thunderAcc = 0;
+        fireThunder();
+      }
+    }
 
     if (ui) {
       document.getElementById("led1").classList.toggle("lit", state.wave1 > 0 && w1 > 0.15);
@@ -2406,6 +2436,30 @@
       downloadWav24(rendered.getChannelData(ch), rate, name + "-dry.wav");
     });
     if (st) st.textContent = "render saved";
+  }
+
+  let thunderAcc = 0;
+  function fireThunder() {
+    if (!ctx || !nodes || !nodes.thundFilt) return;
+    const bal = state.thundBal || 0.5;
+    const isCrack = Math.random() < bal;
+    const dur = isCrack ? 0.15 + Math.random() * 0.2 : 1.5 + Math.random() * 2.5;
+    const freq = isCrack ? 800 + Math.random() * 2000 : 40 + Math.random() * 80;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) {
+      const env = isCrack ? Math.exp(-i / (ctx.sampleRate * 0.05)) : Math.sin(Math.PI * i / d.length);
+      d[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.value = (state.thundLevel || 0.4) * (isCrack ? 0.8 : 0.5);
+    src.connect(f); f.connect(g); g.connect(nodes.thundGain);
+    src.start();
   }
 
   function packTapeBuffer() {
